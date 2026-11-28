@@ -1082,6 +1082,8 @@ class ConfigGenerator:
         tun_enabled: bool = False,
         allow_lan: bool = True,
         controller_secret: str = "",
+        per_proxy_ports: bool = False,
+        proxy_port_base: int = 18000,
     ) -> None:
         self.url_test_url = "https://www.gstatic.com/generate_204"
         self.url_test_interval = 300
@@ -1093,6 +1095,11 @@ class ConfigGenerator:
         self.allow_lan = allow_lan
         # Empty = no `secret` key emitted (backwards compatible default).
         self.controller_secret = controller_secret or ""
+        # Per-proxy mixed listeners: one mixed inbound per proxy on a
+        # distinct port (base + index), steering all traffic to that proxy.
+        # Opt-in; off by default.
+        self.per_proxy_ports = bool(per_proxy_ports)
+        self.proxy_port_base = int(proxy_port_base)
 
     # ------------------------------------------------------------------
     # Shared helpers
@@ -1490,6 +1497,23 @@ class ConfigGenerator:
 
         rules = self._clash_rules()
 
+        # Per-proxy mixed listeners: one mixed inbound per proxy on a distinct
+        # port (base + index), steering all traffic to that proxy. Opt-in.
+        listeners: List[Dict[str, Any]] = []
+        if self.per_proxy_ports and proxy_names:
+            listen_addr = "0.0.0.0" if self.allow_lan else "127.0.0.1"
+            for idx, pname in enumerate(proxy_names):
+                listeners.append(
+                    {
+                        "name": f"pp-{idx + 1}",
+                        "type": "mixed",
+                        "port": self.proxy_port_base + idx,
+                        "listen": listen_addr,
+                        "udp": True,
+                        "proxy": pname,
+                    }
+                )
+
         # NOTE: field-for-field aligned with /home/mohammad/Desktop/mihomo
         # config.yaml (verified mihomo v1.19.31 setup). Differences from it are
         # intentional: proxies/groups come from the subscription (no xray
@@ -1600,6 +1624,8 @@ class ConfigGenerator:
             "proxy-groups": proxy_groups,
             "rules": rules,
         }
+        if listeners:
+            config["listeners"] = listeners
         return config
 
     @classmethod
@@ -1707,6 +1733,8 @@ def run(
     allow_lan: bool = True,
     controller_secret: str = "",
     unique_host: bool = False,
+    per_proxy_ports: bool = False,
+    proxy_port_base: int = 18000,
 ) -> int:
     if urls is None:
         urls = [url]
@@ -1777,6 +1805,8 @@ def run(
         tun_enabled=tun_enabled,
         allow_lan=allow_lan,
         controller_secret=controller_secret,
+        per_proxy_ports=per_proxy_ports,
+        proxy_port_base=proxy_port_base,
     )
     generator.subscription_title = title
 
@@ -1798,10 +1828,11 @@ def run(
     with open(clash_out, "w", encoding="utf-8") as fh:
         fh.write(text)
     logger.info(
-        "Generated Clash config %s with %d proxies / %d groups",
+        "Generated Clash config %s with %d proxies / %d groups / %d per-proxy listeners",
         clash_out,
         len(clash_config.get("proxies", [])),
         len(clash_config.get("proxy-groups", [])),
+        len(clash_config.get("listeners", [])),
     )
 
     return 0
@@ -1850,6 +1881,13 @@ def main() -> None:
         default=False,
         help="Keep only the first proxy per server host.",
     )
+    ap.add_argument(
+        "--per-proxy-ports",
+        action="store_true",
+        default=False,
+        help="Emit one mixed inbound per proxy on ports starting at 18000 "
+        "(base + index), steering all traffic to that proxy. Off by default.",
+    )
     args = ap.parse_args()
 
     if args.verbose:
@@ -1863,6 +1901,7 @@ def main() -> None:
             allow_lan=args.allow_lan,
             controller_secret=args.controller_secret,
             unique_host=args.unique_host,
+            per_proxy_ports=args.per_proxy_ports,
         )
     )
 

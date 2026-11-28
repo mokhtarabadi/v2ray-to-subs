@@ -63,6 +63,7 @@ python3 proxy_converter.py --controller-secret "YOUR-SECRET"
 | `--controller-secret SECRET` | mihomo controller secret, or set `MIHOMO_CONTROLLER_SECRET` |
 | `-v`, `--verbose` | Verbose logging |
 | `--unique-host` | Keep only the first proxy per server host |
+| `--per-proxy-ports` | Emit one mixed (socks+http) inbound per proxy on ports starting at 18000 (base + index), steering all traffic through that proxy. Off by default. |
 
 Run `python3 proxy_converter.py --help` for the authoritative flag list.
 

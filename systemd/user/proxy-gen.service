@@ -12,7 +12,7 @@ Wants=network-online.target
 Type=oneshot
 WorkingDirectory=%h/v2ray-to-subs
 ExecStartPre=/bin/mkdir -p %h/.config/mihomo
-ExecStart=/usr/bin/python3 %h/v2ray-to-subs/proxy_converter.py --unique-host --controller-secret 123456789 --clash-out %h/.config/mihomo/clash_config.yaml
+ExecStart=/usr/bin/python3 %h/v2ray-to-subs/proxy_converter.py --unique-host --per-proxy-ports --controller-secret PJFqa1Rx9YSE9GrnxaPSeTZL72Ptog1x --clash-out %h/.config/mihomo/clash_config.yaml
 ExecStartPost=-/bin/sh -c 'systemctl --user is-active --quiet mihomo.service && systemctl --user reload mihomo.service'
 
 [Install]
