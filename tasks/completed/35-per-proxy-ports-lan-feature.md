@@ -1,9 +1,10 @@
 # Task 35: Per-proxy mixed inbound ports with LAN listen
 
-**File:** `tasks/qa/35-per-proxy-ports-lan-feature.md`
+**File:** `tasks/completed/35-per-proxy-ports-lan-feature.md`
 **Source:** manager
 **Type:** feature
-**Status:** in-progress
+**Status:** closed
+**Finished:** 2026-11-28T19:09:09Z
 **Submitted:** 2026-11-28T19:08:54Z
 
 ## Goal
@@ -79,7 +80,5 @@ Implemented per-proxy mixed inbound ports feature. Mihomo supports `listeners` a
 ## Factual Git Diff
 
 <!-- BEGIN_GIT_DIFF -->
-
-_(Git diff will be automatically injected here by the MCP tool. Do not edit this block manually)_
-
+**Factual Git Diff:** Stored in Commit Hash: `c521edd0d0eff51aaf97e4f7ea3e08300f3e65f9`
 <!-- END_GIT_DIFF -->
