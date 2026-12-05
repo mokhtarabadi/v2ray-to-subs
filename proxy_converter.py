@@ -1093,6 +1093,10 @@ class ConfigGenerator:
         self.url_test_url = health_url or "https://www.gstatic.com/generate_204"
         self.health_expected_status = int(health_expected_status)
         self.url_test_interval = 300
+        # Auto/Fallback check continuously so a dead node is replaced
+        # without waiting for the group to be used. Country groups keep
+        # the legacy lazy 300s cadence (deferred removal).
+        self.continuous_interval = 120
         self.url_test_tolerance = 50
         self.subscription_title: Optional[str] = None
         # TUN is opt-in (needs root/CAP_NET_ADMIN); LAN open by default
@@ -1456,9 +1460,11 @@ class ConfigGenerator:
                         "type": "url-test",
                         "proxies": auto_members,
                         "url": self.url_test_url,
-                        "interval": self.url_test_interval,
+                        "interval": self.continuous_interval,
                         "tolerance": self.url_test_tolerance,
-                        "lazy": True,
+                        # Continuous checks keep a fresh healthy ranking so
+                        # a dead node is replaced without waiting for use.
+                        "lazy": False,
                         # Health-check status is configurable: gstatic
                         # answers 204, OpenRouter's API answers 200. A wrong
                         # value leaves every node marked dead. Drop nodes
@@ -1486,8 +1492,8 @@ class ConfigGenerator:
                         "type": "fallback",
                         "proxies": auto_members,
                         "url": self.url_test_url,
-                        "interval": self.url_test_interval,
-                        "lazy": True,
+                        "interval": self.continuous_interval,
+                        "lazy": False,
                         "expected-status": self.health_expected_status,
                         "max-failed-times": 3,
                     },

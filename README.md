@@ -100,7 +100,7 @@ TUN is disabled by default. Pass `--tun` to create the TUN inbound; it needs roo
 
 Generated Clash configs include four groups: `PROXY` (manual selection), `Auto` (latency-based url-test), `Load Balance` (consistent-hashing load balancing), and `Fallback`. These are standard mihomo proxy groups embedded in the YAML — no external balancer, database, or timer is installed with this tool. Select a group in your client to switch behavior.
 
-The health-check URL and expected status for `Auto`, `Load Balance`, and `Fallback` are configurable: `--health-url https://openrouter.ai/api/v1/models --health-expected-status 200` keeps only nodes that can reach OpenRouter. Defaults remain gstatic and 204 for backward compatibility.
+The health-check URL and expected status for `Auto`, `Load Balance`, and `Fallback` are configurable: `--health-url https://openrouter.ai/api/v1/models --health-expected-status 200` keeps only nodes that can reach OpenRouter. Defaults remain gstatic and 204 for backward compatibility. `Auto` and `Fallback` check continuously every 120s (not lazily), so a node that stops working is replaced automatically; `Load Balance` checks every 60s.
 
 ## Deduplication and multiple feeds
 
