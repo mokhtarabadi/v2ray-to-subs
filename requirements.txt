@@ -1,18 +1,11 @@
-# Core dependencies
-requests>=2.31.0
+# Core runtime dependency (the converter imports only stdlib + yaml)
 PyYAML>=6.0.1
-urllib3>=2.0.7
 
-# Optional dependencies for enhanced functionality
-cryptography>=41.0.7  # For advanced encryption support
+# Optional: advanced encryption support (not imported by the converter today)
+# cryptography>=41.0.7
 
-# Note: base64 and json are built-in Python standard library modules
-
-# Development dependencies (optional)
-pytest>=7.4.3
-pytest-cov>=4.1.0
-black>=23.11.0
-flake8>=6.1.0
-
-# Logging and debugging
-colorlog>=6.8.0  # Colored logging output
+# Development / test tooling (optional; no test suite ships with this repo)
+# pytest>=7.4.3
+# pytest-cov>=4.1.0
+# black>=23.11.0
+# flake8>=6.1.0

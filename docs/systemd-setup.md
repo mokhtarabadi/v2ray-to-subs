@@ -1,15 +1,14 @@
 # Systemd User Units Setup (Mihomo + Config Generator)
 
 This document is the single source of truth for installing and running the
-per-user systemd units that (1) regenerate both sing-box and mihomo configs
-every 6 hours with LAN listen and TUN disabled, and (2) run mihomo from the
-generated config with a local-only dashboard.
+per-user systemd units that (1) regenerate the mihomo config every 6 hours
+with LAN listen and TUN disabled, and (2) run mihomo from the generated config
+with a local-only dashboard.
 
 ## Prerequisites
 
 - Python 3.8+ with `pip install -r requirements.txt` (or use `.venv`).
 - mihomo installed globally (e.g. `/usr/bin/mihomo`). Verify with `command -v mihomo`.
-- sing-box optional (config is generated; run separately if desired).
 - systemd user instance available (`systemctl --user` works).
 
 ## Paths
@@ -19,7 +18,6 @@ generated config with a local-only dashboard.
 | Repo | `$HOME/v2ray-to-subs` |
 | Mihomo config dir | `~/.config/mihomo` |
 | Clash output | `~/.config/mihomo/clash_config.yaml` |
-| Sing-box output | `~/.config/mihomo/singbox_config.json` |
 | Mihomo binary | `/usr/bin/mihomo` (resolved via `which mihomo`) |
 | Unit files (repo) | `systemd/user/proxy-gen.service`, `proxy-gen.timer`, `mihomo.service` |
 | Unit files (runtime) | `~/.config/systemd/user/` |
@@ -88,7 +86,7 @@ test ! -e /etc/systemd/system/proxy-gen.service && test ! -e /etc/systemd/system
 
 - TUN is off by default (no `--tun` flag passed). Enable only with explicit `--tun`.
 - LAN listen is enabled (default `--allow-lan`), so `bind-address` is `*` and the mixed port (8118) serves LAN clients.
-- Last selected proxy group/node is persisted via `profile.store-selected` (mihomo) and `cache_file` (sing-box), surviving restarts.
+- Last selected proxy group/node is persisted via `profile.store-selected` (mihomo), surviving restarts.
 - Auto-reload after each generation is tolerant: if mihomo is inactive, the reload is ignored (no failure).
 - Zashboard dashboard is downloaded by mihomo on first start into `~/.config/mihomo/ui`.
 
@@ -112,7 +110,3 @@ systemctl --user daemon-reload
 
 - Mihomo v1.19.34 (latest stable, no official .deb — .gz only):
   https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/mihomo-linux-amd64-v3-go124-v1.19.34.gz
-- Sing-box v1.14.4 (official .deb):
-  https://github.com/SagerNet/sing-box/releases/download/v1.14.4/SFL-1.14.4-amd64.deb
-- Sing-box install script (deb/rpm/arch):
-  https://github.com/SagerNet/sing-box/blob/testing/docs/installation/tools/install.sh

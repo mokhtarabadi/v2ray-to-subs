@@ -4,7 +4,7 @@
 # Secret is baked into yaml so unit stores no secret env.
 # Reload is tolerant with dash prefix and ignored when mihomo is inactive.
 [Unit]
-Description=Regenerate sing-box and mihomo configs
+Description=Regenerate mihomo config
 After=network-online.target
 Wants=network-online.target
 

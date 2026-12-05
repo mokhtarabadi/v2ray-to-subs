@@ -4,18 +4,18 @@
 
 A converter-only Python CLI tool that downloads V2Ray subscription links,
 parses share-link proxy formats (vmess, vless, trojan, ss, hysteria/hy2, tuic,
-socks), and generates ready-to-run `clash_config.yaml` (mihomo) and
-`singbox_config.json` (sing-box). TUN is off by default and opt-in via `--tun`.
-Stack: Python 3.8+ standard library plus PyYAML. The repository is intentionally
-minimal: a single converter file with no balancer, systemd units, wrapper
-scripts, checker probes, or bundled test suite.
+socks), and generates a ready-to-run `clash_config.yaml` (mihomo). TUN is off
+by default and opt-in via `--tun`. Stack: Python 3.8+ standard library plus
+PyYAML. The repository is intentionally minimal: a single converter file with no
+balancer, wrapper scripts, checker probes, or bundled test suite. (Per-user
+systemd units live under `systemd/user/` and project memory under
+`.opencode/memory/`; both are tracked and supported.)
 
 ## Setup & Dev Commands
 
 - Install: `pip install -r requirements.txt` (or use `.venv/bin/python`)
 - Generate: `python3 proxy_converter.py` (or `python3 proxy_converter.py --tun`)
-- Validate generated output: `mihomo -t -f clash_config.yaml` and
-  `sing-box check -c singbox_config.json`
+- Validate generated output: `mihomo -t -f clash_config.yaml`
 - Syntax check: `python3 -m py_compile proxy_converter.py`
 - Lint (tasks): `lint_task_file` on the active task file
 
@@ -44,8 +44,8 @@ scripts, checker probes, or bundled test suite.
   -> **Do** inspect sibling `README.md` and `DECISIONS.md` before modifying code, and keep them in sync with implementation changes.
 - **Don't** skip the execution workflow for trivial, single-file changes.
   -> **Do** traverse the full workflow for every task; keep scope minimal for trivial changes.
-- **Don't** restore the deleted balancer, checker, systemd, scripts, tests, or OpenCode config.
-  -> **Do** keep the repository converter-only. Manager explicitly chose the minimal-converter end state and declined restoring the external balancer.
+- **Don't** restore the deleted balancer, checker, scripts, tests, or OpenCode config.
+  -> **Do** keep the repository converter-only. Manager explicitly chose the minimal-converter end state and declined restoring the external balancer. (Tracked `systemd/user/` units and `.opencode/memory/` are supported and must not be deleted.)
 
 ## Documentation Sync Rules
 
@@ -83,7 +83,7 @@ You MUST follow these skill loading rules in every session:
 
 ### Project Skills Table (local skills)
 
-Scan `[PROJECT_ROOT]/.opencode/skills/*/SKILL.md` (and equivalent local skill dirs) on every audit. One row per local skill; same column shape as the global Skill Auto-Loading Matrix. This project currently has **no local skills** (no `.opencode/` directory), so the table is empty:
+Scan `[PROJECT_ROOT]/.opencode/skills/*/SKILL.md` (and equivalent local skill dirs) on every audit. One row per local skill; same column shape as the global Skill Auto-Loading Matrix. This project currently has **no local skills** (`.opencode/` holds project memory only, no skills), so the table is empty:
 
 | Skill (local) | Trigger (when to load) | Duty (one line) |
 | --- | --- | --- |
