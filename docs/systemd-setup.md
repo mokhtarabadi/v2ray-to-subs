@@ -95,7 +95,7 @@ test ! -e /etc/systemd/system/proxy-gen.service && test ! -e /etc/systemd/system
 - **Timer stops after logout:** enable lingering with `loginctl enable-linger $USER`.
 - **Binary path drift:** re-run `command -v mihomo` and update `ExecStart` in `mihomo.service`, then `daemon-reload`.
 - **Secret visibility:** the secret appears in the generation command line briefly; acceptable for local dev scope.
-- **Large feeds:** 9 country groups x N nodes expands config size; monitor client memory.
+- **Large feeds:** many nodes expand config size; monitor client memory.
 
 ## Rollback
 

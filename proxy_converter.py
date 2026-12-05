@@ -185,13 +185,6 @@ REALIP_SUFFIXES = [
     "detectportal.firefox.com",
     "connectivitycheck.gstatic.com",
 ]
-# Top exit countries used for country-based proxy groups.
-# Expanded to top countries per operator choice.
-COUNTRY_CODES = ["US", "GB", "DE", "NL", "FR", "IT", "JP", "CA", "BR", "HK"]
-
-# Country health-check uses checker.surfshield.org which returns 200 for
-# matching country exit IP and 403 otherwise. expected-status filters nodes.
-
 MIHOMO_CACHE_SIZE = 4096
 
 
@@ -1092,10 +1085,6 @@ class ConfigGenerator:
         # (200) to keep only nodes that can actually reach that service.
         self.url_test_url = health_url or "https://www.gstatic.com/generate_204"
         self.health_expected_status = int(health_expected_status)
-        self.url_test_interval = 300
-        # Auto/Fallback check continuously so a dead node is replaced
-        # without waiting for the group to be used. Country groups keep
-        # the legacy lazy 300s cadence (deferred removal).
         self.continuous_interval = 120
         self.url_test_tolerance = 50
         self.subscription_title: Optional[str] = None
@@ -1444,14 +1433,12 @@ class ConfigGenerator:
         proxy_groups: List[Dict[str, Any]] = []
         if proxy_names:
             auto_members = list(proxy_names)
-            country_group_names = [cc for cc in COUNTRY_CODES]
             proxy_groups.extend(
                 [
                     {
                         "name": "PROXY",
                         "type": "select",
                         "proxies": ["Auto", "Load Balance", "Fallback"]
-                        + country_group_names
                         + proxy_names,
                         "default-selected": "Auto",
                     },
@@ -1503,10 +1490,6 @@ class ConfigGenerator:
             proxy_groups.append(
                 {"name": "PROXY", "type": "select", "proxies": ["DIRECT"]}
             )
-
-        # Country-based exit groups (runtime health via checker URL).
-        if proxy_names:
-            proxy_groups.extend(self._mihomo_country_groups(proxy_names))
 
         rules = self._clash_rules()
 
@@ -1663,60 +1646,6 @@ class ConfigGenerator:
         # 2) Final catch-all (everything else → PROXY)
         rules.append("MATCH,PROXY")
         return rules
-
-    def _mihomo_country_groups(self, proxy_names: List[str]) -> List[Dict[str, Any]]:
-        """Build per-country proxy groups for mihomo.
-
-        Each country gets a select group plus url-test and fallback
-        variants. The health-check URL is templated per country via
-        checker.surfshield.org (returns 200 for
-        matching country exit IP, 403 otherwise). expected-status filters
-        nodes. Runtime health decides membership.
-        """
-        groups: List[Dict[str, Any]] = []
-        if not proxy_names:
-            return groups
-        for cc in COUNTRY_CODES:
-            url = f"https://checker.surfshield.org/{cc}"
-            # Collision guard: a proxy literally named like a group tag
-            # must not shadow the group itself.
-            reserved = {cc, f"{cc}-Auto", f"{cc}-Fallback", f"{cc}-auto"}
-            members = [n for n in proxy_names if n not in reserved]
-            if not members:
-                continue
-            groups.append(
-                {
-                    "name": cc,
-                    "type": "select",
-                    "proxies": [f"{cc}-Auto", f"{cc}-Fallback"] + members,
-                }
-            )
-            groups.append(
-                {
-                    "name": f"{cc}-Auto",
-                    "type": "url-test",
-                    "proxies": members,
-                    "url": url,
-                    "interval": self.url_test_interval,
-                    "tolerance": self.url_test_tolerance,
-                    "lazy": True,
-                    "expected-status": 200,
-                    "max-failed-times": 3,
-                }
-            )
-            groups.append(
-                {
-                    "name": f"{cc}-Fallback",
-                    "type": "fallback",
-                    "proxies": members,
-                    "url": url,
-                    "interval": self.url_test_interval,
-                    "lazy": True,
-                    "expected-status": 200,
-                    "max-failed-times": 3,
-                }
-            )
-        return groups
 
 _BOOL_PLUGIN_OPTS = {"mux", "tls", "skip-cert-verify", "fast-open"}
 
