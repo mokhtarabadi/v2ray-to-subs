@@ -61,6 +61,8 @@ python3 proxy_converter.py --controller-secret "YOUR-SECRET"
 | `--tun` | Enable TUN inbound; **off by default** |
 | `--allow-lan` | Allow LAN clients and bind to all interfaces (on by default) |
 | `--controller-secret SECRET` | mihomo controller secret, or set `MIHOMO_CONTROLLER_SECRET` |
+| `--health-url URL` | Health-check URL for `Auto`/`Load Balance`/`Fallback` (default `https://www.gstatic.com/generate_204`) |
+| `--health-expected-status N` | HTTP status treated as healthy for `--health-url` (default `204`) |
 | `-v`, `--verbose` | Verbose logging |
 | `--unique-host` | Keep only the first proxy per server host |
 | `--per-proxy-ports` | Emit one mixed (socks+http) inbound per proxy on ports starting at 18000 (base + index), steering all traffic through that proxy. Off by default. |
@@ -97,6 +99,8 @@ TUN is disabled by default. Pass `--tun` to create the TUN inbound; it needs roo
 ## Proxy groups and balancing
 
 Generated Clash configs include four groups: `PROXY` (manual selection), `Auto` (latency-based url-test), `Load Balance` (consistent-hashing load balancing), and `Fallback`. These are standard mihomo proxy groups embedded in the YAML — no external balancer, database, or timer is installed with this tool. Select a group in your client to switch behavior.
+
+The health-check URL and expected status for `Auto`, `Load Balance`, and `Fallback` are configurable: `--health-url https://openrouter.ai/api/v1/models --health-expected-status 200` keeps only nodes that can reach OpenRouter. Defaults remain gstatic and 204 for backward compatibility.
 
 ## Deduplication and multiple feeds
 

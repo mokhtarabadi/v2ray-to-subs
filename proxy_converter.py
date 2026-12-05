@@ -1084,8 +1084,14 @@ class ConfigGenerator:
         controller_secret: str = "",
         per_proxy_ports: bool = False,
         proxy_port_base: int = 18000,
+        health_url: Optional[str] = None,
+        health_expected_status: int = 204,
     ) -> None:
-        self.url_test_url = "https://www.gstatic.com/generate_204"
+        # Health checks run through each proxy. Default stays gstatic/204;
+        # operators can point them at a service such as OpenRouter's API
+        # (200) to keep only nodes that can actually reach that service.
+        self.url_test_url = health_url or "https://www.gstatic.com/generate_204"
+        self.health_expected_status = int(health_expected_status)
         self.url_test_interval = 300
         self.url_test_tolerance = 50
         self.subscription_title: Optional[str] = None
@@ -1453,10 +1459,11 @@ class ConfigGenerator:
                         "interval": self.url_test_interval,
                         "tolerance": self.url_test_tolerance,
                         "lazy": True,
-                        # gstatic answers 204; without this mihomo expects
-                        # 200, so checks can never pass and dead nodes stay
-                        # in rotation. Drop nodes after 3 straight failures.
-                        "expected-status": 204,
+                        # Health-check status is configurable: gstatic
+                        # answers 204, OpenRouter's API answers 200. A wrong
+                        # value leaves every node marked dead. Drop nodes
+                        # after 3 straight failures.
+                        "expected-status": self.health_expected_status,
                         "max-failed-times": 3,
                     },
                     {
@@ -1471,7 +1478,7 @@ class ConfigGenerator:
                         "interval": 60,
                         "strategy": "consistent-hashing",
                         "lazy": False,
-                        "expected-status": 204,
+                        "expected-status": self.health_expected_status,
                         "max-failed-times": 3,
                     },
                     {
@@ -1481,7 +1488,7 @@ class ConfigGenerator:
                         "url": self.url_test_url,
                         "interval": self.url_test_interval,
                         "lazy": True,
-                        "expected-status": 204,
+                        "expected-status": self.health_expected_status,
                         "max-failed-times": 3,
                     },
                 ]
@@ -1735,6 +1742,8 @@ def run(
     unique_host: bool = False,
     per_proxy_ports: bool = False,
     proxy_port_base: int = 18000,
+    health_url: Optional[str] = None,
+    health_expected_status: int = 204,
 ) -> int:
     if urls is None:
         urls = [url]
@@ -1807,6 +1816,8 @@ def run(
         controller_secret=controller_secret,
         per_proxy_ports=per_proxy_ports,
         proxy_port_base=proxy_port_base,
+        health_url=health_url,
+        health_expected_status=health_expected_status,
     )
     generator.subscription_title = title
 
@@ -1888,6 +1899,18 @@ def main() -> None:
         help="Emit one mixed inbound per proxy on ports starting at 18000 "
         "(base + index), steering all traffic to that proxy. Off by default.",
     )
+    ap.add_argument(
+        "--health-url",
+        default=None,
+        help="Health-check URL for Auto/Load Balance/Fallback groups "
+        "(default: https://www.gstatic.com/generate_204)",
+    )
+    ap.add_argument(
+        "--health-expected-status",
+        type=int,
+        default=204,
+        help="HTTP status considered healthy for --health-url (default: 204)",
+    )
     args = ap.parse_args()
 
     if args.verbose:
@@ -1902,6 +1925,8 @@ def main() -> None:
             controller_secret=args.controller_secret,
             unique_host=args.unique_host,
             per_proxy_ports=args.per_proxy_ports,
+            health_url=args.health_url,
+            health_expected_status=args.health_expected_status,
         )
     )
 
