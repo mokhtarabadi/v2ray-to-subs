@@ -1587,10 +1587,10 @@ class ConfigGenerator:
                 # steered into this device by external policy routing
                 # (nft mark + ip rule, see tailnet setup scripts).
                 "enable": self.tun_enabled,
-                # mips: mihomo's own stack (upstream default/recommended);
-                # fully userspace, no kernel interplay for routed-in packets.
-                # Fallback is gvisor if mips ever misbehaves.
-                "stack": "mips",
+                # gvisor is accepted by mihomo v1.19.x (the installed build);
+                # mips is only valid in newer releases and makes mihomo abort
+                # config parsing with "invalid tun stack" even when TUN is off.
+                "stack": "gvisor",
                 "device": "mihomo",
                 "auto-route": False,
                 # Linux iptables/nftables auto redirect; keep false —
