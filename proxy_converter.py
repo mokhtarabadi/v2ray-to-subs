@@ -1553,7 +1553,7 @@ class ConfigGenerator:
                 "listen": "127.0.0.1:1053",
                 "ipv6": False,
                 "cache-algorithm": "arc",
-                "cache-size": MIHOMO_CACHE_SIZE,
+                "cache-max-size": MIHOMO_CACHE_SIZE,
                 "enhanced-mode": "fake-ip",
                 "fake-ip-range": "198.18.0.1/16",
                 "fake-ip-filter-mode": "blacklist",
@@ -1576,9 +1576,8 @@ class ConfigGenerator:
                 # steered into this device by external policy routing
                 # (nft mark + ip rule, see tailnet setup scripts).
                 "enable": self.tun_enabled,
-                # gvisor is accepted by mihomo v1.19.x (the installed build);
-                # mips is only valid in newer releases and makes mihomo abort
-                # config parsing with "invalid tun stack" even when TUN is off.
+                # gvisor is kept as a valid compatibility choice for older v1.19.27 servers;
+                # all stacks pass validation on installed v1.19.34 when TUN is off.
                 "stack": "gvisor",
                 "device": "mihomo",
                 "auto-route": False,
