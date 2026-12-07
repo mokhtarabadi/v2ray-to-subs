@@ -115,6 +115,37 @@ Defaults remain gstatic and 204 for backward compatibility. `Auto` and
 `Fallback` check continuously every 120s (not lazily), so a node that stops
 working is replaced automatically; `Load Balance` checks every 60s.
 
+## Credential-free AI Studio exit checker
+
+`proxy_checker.py` is an optional companion that keeps mihomo on a proxy exit
+likely to work with Google AI Studio. It needs **no Google account, cookie,
+session, or API key**.
+
+```bash
+# Score exits and select the best passing node
+python3 proxy_checker.py --config ~/.config/mihomo/clash_config.yaml
+
+# Score only, without changing the mihomo selection
+python3 proxy_checker.py --config ~/.config/mihomo/clash_config.yaml --dry-run
+```
+
+It uses the per-proxy mixed listeners from `--per-proxy-ports` and scores every
+exit with a dummy-key Gemini API probe (400 accepted, 403 refused), a
+conservative country gate, `ip-api.com` hosting/proxy/mobile flags, and
+repeated latency samples. The lowest-latency passing node is selected through
+the mihomo REST API; when none pass, the current selection is unchanged.
+`--blocked-countries` overrides the country gate and `--allow-mobile` permits
+mobile exits.
+
+**Limit:** Google decides AI Studio availability for a signed-in account after
+the page loads. These signals filter bad exits but cannot prove that AI Studio
+opens or that a prompt succeeds. A signed-in browser check would be required
+for that, and it is deliberately not used here.
+
+With the per-user units installed, `proxy-check.timer` runs the checker every
+10 minutes while `proxy-gen.timer` regenerates the config every 6 hours. See
+`docs/systemd-setup.md`.
+
 ## Deduplication and multiple feeds
 
 The converter accepts one or more subscription URLs as positional arguments.

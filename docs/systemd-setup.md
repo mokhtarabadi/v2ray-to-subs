@@ -19,7 +19,8 @@ with a local-only dashboard.
 | Mihomo config dir | `~/.config/mihomo` |
 | Clash output | `~/.config/mihomo/clash_config.yaml` |
 | Mihomo binary | `/usr/bin/mihomo` (resolved via `which mihomo`) |
-| Unit files (repo) | `systemd/user/proxy-gen.service`, `proxy-gen.timer`, `mihomo.service` |
+| Unit files (repo) | `systemd/user/proxy-gen.service`, `proxy-gen.timer`, `mihomo.service`, `proxy-check.service`, `proxy-check.timer` |
+| Checker script | `$HOME/v2ray-to-subs/proxy_checker.py` |
 | Unit files (runtime) | `~/.config/systemd/user/` |
 
 ## Install (per-user, no root)
@@ -28,21 +29,24 @@ with a local-only dashboard.
    ```bash
    mkdir -p ~/.config/mihomo
    ```
-2. Copy the three unit files into the user systemd directory:
+2. Copy the five unit files into the user systemd directory:
    ```bash
    mkdir -p ~/.config/systemd/user
    cp $HOME/v2ray-to-subs/systemd/user/proxy-gen.service ~/.config/systemd/user/
    cp $HOME/v2ray-to-subs/systemd/user/proxy-gen.timer ~/.config/systemd/user/
    cp $HOME/v2ray-to-subs/systemd/user/mihomo.service ~/.config/systemd/user/
+   cp $HOME/v2ray-to-subs/systemd/user/proxy-check.service ~/.config/systemd/user/
+   cp $HOME/v2ray-to-subs/systemd/user/proxy-check.timer ~/.config/systemd/user/
    ```
 3. Reload the user daemon:
    ```bash
    systemctl --user daemon-reload
    ```
-4. Enable and start the timer and mihomo service:
+4. Enable and start the timers and mihomo service:
    ```bash
    systemctl --user enable --now proxy-gen.timer
    systemctl --user enable --now mihomo.service
+   systemctl --user enable --now proxy-check.timer
    ```
 5. (Optional) Enable lingering so timers survive logout:
    ```bash
@@ -53,32 +57,37 @@ with a local-only dashboard.
 ## Verify
 
 ```bash
-# Compile check
+# Compile checks
 python3 -m py_compile $HOME/v2ray-to-subs/proxy_converter.py
+python3 -m py_compile $HOME/v2ray-to-subs/proxy_checker.py
 
 # CLI flag present
 python3 $HOME/v2ray-to-subs/proxy_converter.py --help | grep no-allow-lan
 
-# Dry generation (LAN off, TUN off)
+# Dry generation (LAN on by default, TUN off)
 python3 $HOME/v2ray-to-subs/proxy_converter.py --controller-secret 123456789 \
   --clash-out /tmp/proxy-gen-test-clash.yaml
 
+# Checker dry run (scores exits but does not change the mihomo selection)
+python3 $HOME/v2ray-to-subs/proxy_checker.py --config /tmp/proxy-gen-test-clash.yaml --dry-run
+
 # Unit validation
-systemd-analyze verify ~/.config/systemd/user/proxy-gen.service ~/.config/systemd/user/proxy-gen.timer ~/.config/systemd/user/mihomo.service
+systemd-analyze verify ~/.config/systemd/user/proxy-gen.service ~/.config/systemd/user/proxy-gen.timer ~/.config/systemd/user/mihomo.service ~/.config/systemd/user/proxy-check.service ~/.config/systemd/user/proxy-check.timer
 
 # Timer cadence
-systemctl --user list-timers proxy-gen.timer
+systemctl --user list-timers proxy-gen.timer proxy-check.timer
 
 # Confirm no system-wide install
-test ! -e /etc/systemd/system/proxy-gen.service && test ! -e /etc/systemd/system/mihomo.service && echo "no system units"
+test ! -e /etc/systemd/system/proxy-gen.service && test ! -e /etc/systemd/system/mihomo.service && test ! -e /etc/systemd/system/proxy-check.service && echo "no system units"
 ```
 
 ## Operations
 
-- **Timer status:** `systemctl --user status proxy-gen.timer`
-- **Service status:** `systemctl --user status proxy-gen.service` and `systemctl --user status mihomo.service`
+- **Timer status:** `systemctl --user status proxy-gen.timer` and `systemctl --user status proxy-check.timer`
+- **Service status:** `systemctl --user status proxy-gen.service`, `systemctl --user status proxy-check.service` and `systemctl --user status mihomo.service`
 - **Manual regeneration:** `systemctl --user start proxy-gen.service`
-- **Logs:** `journalctl --user -u proxy-gen.service -f` and `journalctl --user -u mihomo.service -f`
+- **Manual recheck:** `systemctl --user start proxy-check.service`
+- **Logs:** `journalctl --user -u proxy-gen.service -f`, `journalctl --user -u proxy-check.service -f` and `journalctl --user -u mihomo.service -f`
 - **Soft reload (no restart):** `systemctl --user reload mihomo.service` (sends SIGHUP)
 - **Dashboard:** http://127.0.0.1:9090/ui (secret `123456789`)
 
@@ -89,6 +98,8 @@ test ! -e /etc/systemd/system/proxy-gen.service && test ! -e /etc/systemd/system
 - Last selected proxy group/node is persisted via `profile.store-selected` (mihomo), surviving restarts.
 - Auto-reload after each generation is tolerant: if mihomo is inactive, the reload is ignored (no failure).
 - Zashboard dashboard is downloaded by mihomo on first start into `~/.config/mihomo/ui`.
+- The checker uses no Google credentials: a dummy-key Gemini API probe, country gate, IP ownership flags and repeated latency samples. It cannot prove a signed-in AI Studio prompt will succeed.
+- The checker reads the controller secret from the generated config and leaves the current mihomo selection unchanged when no exit passes.
 
 ## Troubleshooting
 
@@ -100,10 +111,10 @@ test ! -e /etc/systemd/system/proxy-gen.service && test ! -e /etc/systemd/system
 ## Rollback
 
 ```bash
-systemctl --user disable --now proxy-gen.timer mihomo.service
-rm -f ~/.config/systemd/user/proxy-gen.service ~/.config/systemd/user/proxy-gen.timer ~/.config/systemd/user/mihomo.service
+systemctl --user disable --now proxy-gen.timer proxy-check.timer mihomo.service
+rm -f ~/.config/systemd/user/proxy-gen.service ~/.config/systemd/user/proxy-gen.timer ~/.config/systemd/user/mihomo.service ~/.config/systemd/user/proxy-check.service ~/.config/systemd/user/proxy-check.timer
 systemctl --user daemon-reload
-# Optional: remove the CLI flag from proxy_converter.py if no longer needed
+# Optional: remove proxy_checker.py, its tests and docs if the generator alone is wanted
 ```
 
 ## Deb download links (reference)

@@ -1,0 +1,15 @@
+# Purpose: score proxy exits with credential-free signals and select a passing node.
+# No credentials are read or stored; the checker uses a dummy-key Google API probe.
+# The controller secret is read from the generated config, not from this unit.
+[Unit]
+Description=Select a clean proxy exit for mihomo
+After=network-online.target mihomo.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/v2ray-to-subs
+ExecStart=/usr/bin/python3 %h/v2ray-to-subs/proxy_checker.py --config %h/.config/mihomo/clash_config.yaml
+
+[Install]
+WantedBy=default.target

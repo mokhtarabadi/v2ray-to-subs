@@ -20,3 +20,11 @@
 - **Decision:** Add `--no-allow-lan` (store_false, dest=allow_lan) sharing the same destination. Default stays True for backward compatibility.
 - **Consequences:** Zero behavior change for existing callers; new flag enables loopback-only bind.
 - **Rollback:** Remove the new add_argument block.
+
+## 2026-12-07 ADR-004: Credential-free exit checker as a separate unit
+
+- **Context:** The operator requires a periodic service that keeps mihomo on a proxy exit likely to work with Google AI Studio, but forbids providing any Google session, cookie, API key, or credential. A signed-in browser region check is therefore impossible. Installed mihomo v1.19.34 also ignores body/method/header health-check keys, so mihomo cannot judge the country wall by itself.
+- **Decision:** Add `proxy_checker.py` and a per-user `proxy-check.service` plus a 10-minute timer. The checker scores each per-proxy mixed listener with a dummy-key Gemini API probe (400 pass, 403 refused), a conservative country gate, ip-api hosting/proxy/mobile flags, and repeated latency samples. It selects the lowest-latency passing node through the mihomo REST API, reading the controller secret from the generated config. No new dependencies and no Google credentials are used; only the local controller secret from the generated config is sent to localhost.
+- **Consequences:** Bad or refused exits are filtered automatically, but a passing score cannot prove that a signed-in AI Studio prompt will succeed; this limit is documented in README and task files. The checker adds periodic REST selection beside the existing 6-hour generator.
+- **Rollback:** Remove `proxy_checker.py`, its tests, the two new unit files, and this ADR; keep the existing generator and mihomo service unchanged.
+- **2026-12-07 hotfix:** `probe_url` now preserves HTTPError status codes so the 400 verdict is observable; the country gate fails closed on `country-unknown`, and latency, listener port, worker, timeout and sample parsing are hardened. Six regression tests cover these paths.
