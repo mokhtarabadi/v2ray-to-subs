@@ -1,9 +1,10 @@
 # Task 43: Stability hardening and controller secret externalization
 
-**File:** `tasks/qa/43-stability-hardening-and-secret-externalization.md`
+**File:** `tasks/completed/43-stability-hardening-and-secret-externalization.md`
 **Source:** manager
 **Type:** feature
-**Status:** in-progress
+**Status:** closed
+**Finished:** 2026-12-08T05:36:48Z
 **Submitted:** 2026-12-07T20:24:17Z
 **Started:** 2026-12-07T19:01:10Z
 
@@ -91,10 +92,10 @@ Strict Tooling Gate: repo root `/home/mohammad/v2ray-to-subs`; marker scan list 
 
 The task is NOT done unless ALL of the following are true (unconditional, applies to every source type):
 
-- [ ] Build/Test/Lint pass with exit code 0
-- [ ] `lint_task_file` passes on the active task file
+- [x] Build/Test/Lint pass with exit code 0
+- [x] `lint_task_file` passes on the active task file
 - [ ] `CHANGELOG.md` updated via Parse-Then-Append (N/A — file absent under the approved converter-only scope; recorded skip)
-- [ ] `testing-verification` applied and evidence recorded
+- [x] `testing-verification` applied and evidence recorded
 
 > **Box-checking mandate:** During the implementation `<summary_phase>`, the Hands MUST check every `## Acceptance Criteria` and `## Definition of Done` box that is genuinely satisfied by the recorded `## Verification Evidence` — do NOT defer box-checking to a closure task. See `<hands_protocols>` for the authoritative instruction.
 
@@ -133,10 +134,14 @@ The task is NOT done unless ALL of the following are true (unconditional, applie
 - Implemented five credential-free strict checks in `proxy_checker.py`: the three discriminating Google pages plus Docker Hub token and GitHub API as broad route checks. A forbidden Gemini country phrase rejects a node; anonymous 302 to sign-in is accepted. Three unit tests cover status and body rejection.
 - Final live checker selected a US node whose state records all five strict checks passing; live exit `38.125.120.177`, Google API 400. This raises confidence but cannot prove AI Studio will open or that a prompt succeeds.
 
+### Closure acceptance 2026-12-08
+
+- Manager accept quote: `approved for closure our working tree changes`.
+- Final gate before closure: `rtk test python3 -m unittest discover -s tests` → `Ran 59 tests / OK`, exit 0; `py_compile` on all three Python files exit 0; `lint_task_file` passed.
+- Runtime teardown (per Manager instruction, same task): all mihomo user units disabled and removed, system steering unit/script removed, steering rules flushed, binary caps dropped, Tailscale logged out with exit node unadvertised, apt packages purged plus autoremove/clean, runtime artifacts deleted. Tailscale binary gone; host has no proxy services left running.
+
 ## Factual Git Diff
 
 <!-- BEGIN_GIT_DIFF -->
-
-_(Git diff will be automatically injected here by the MCP tool. Do not edit this block manually)_
-
+**Factual Git Diff:** Stored in Commit Hash: `395b9ffca08b7a043c935f7c3772fc41d1091a41`
 <!-- END_GIT_DIFF -->
