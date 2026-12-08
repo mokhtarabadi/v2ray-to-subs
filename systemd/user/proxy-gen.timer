@@ -1,13 +1,12 @@
 # Purpose: schedule config regeneration every 6 hours.
-# Persistent catches up after sleep or power off.
+# Fixed six-hour boundaries; no persistent stamp to go stale.
 # Accuracy default is enough for six hour cadence.
 [Unit]
 Description=Regenerate proxy configs every 6 hours
 
 [Timer]
-OnBootSec=10min
-OnUnitActiveSec=6h
-Persistent=true
+OnCalendar=*-*-* 00,06,12,18:00:00
+Persistent=false
 Unit=proxy-gen.service
 
 [Install]

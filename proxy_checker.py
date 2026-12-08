@@ -26,6 +26,7 @@ import argparse
 import json
 import logging
 import os
+import tempfile
 import time
 import urllib.request
 from urllib.error import HTTPError
@@ -34,7 +35,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 import yaml
 
-from proxy_converter import run as convert_run
+from proxy_converter import normalize_host, run as convert_run
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +56,20 @@ IP_API_URL = (
 DEFAULT_BLOCKED_COUNTRIES = {"IR", "RU", "BY", "KP", "SY", "CU"}
 
 DEFAULT_CONFIG = os.path.expanduser("~/.config/mihomo/clash_config.yaml")
+DEFAULT_STATE_FILE = os.path.expanduser("~/.config/mihomo/proxy_checker_state.json")
+STALE_STATE_SECONDS = 7 * 24 * 60 * 60
+STATE_FALLBACK_SECONDS = 24 * 60 * 60
+
+# Credential-free strict checks. Only the Google AI Studio / Gemini pages
+# distinguished a good exit from a datacenter exit in live A/B testing; the
+# Docker and GitHub checks catch broken routes but add no region signal.
+STRICT_ENDPOINTS = [
+    {"name": "aistudio-welcome", "url": "https://aistudio.google.com/welcome", "expect": 200, "forbidden": []},
+    {"name": "aistudio-regions", "url": "https://aistudio.google.com/docs/available-regions", "expect": 200, "forbidden": []},
+    {"name": "gemini-app", "url": "https://gemini.google.com/app", "expect": [200, 302], "forbidden": ["currently supported in your country"]},
+    {"name": "docker-token", "url": "https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/alpine:pull", "expect": 200, "forbidden": []},
+    {"name": "github-api", "url": "https://api.github.com/", "expect": 200, "forbidden": []},
+]
 
 
 def google_api_ok(status: int) -> bool:
@@ -112,6 +127,89 @@ def select_best(candidates: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     return min(healthy, key=safe_latency)
 
 
+def load_state(path: str = DEFAULT_STATE_FILE) -> Dict[str, Any]:
+    """Load the persisted checker snapshot, returning an empty mapping on error."""
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError, TypeError):
+        return {}
+    nodes = data.get("nodes") if isinstance(data, dict) else None
+    return nodes if isinstance(nodes, dict) else {}
+
+
+def save_state(path: str, nodes: Dict[str, Any]) -> None:
+    """Atomically write the checker snapshot so a partial file cannot be read."""
+    directory = os.path.dirname(os.path.expanduser(path)) or "."
+    os.makedirs(directory, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".proxy_checker_state.", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump({"nodes": nodes}, handle, sort_keys=True, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, os.path.expanduser(path))
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def merge_state(existing, results, now=None, stale_after=STALE_STATE_SECONDS):
+    """Merge new results into the snapshot and prune stale entries."""
+    merged = dict(existing or {})
+    now = time.time() if now is None else float(now)
+    seen = set()
+    for result in results or []:
+        key = result.get("node_key")
+        if not key:
+            continue
+        seen.add(key)
+        entry = dict(merged.get(key, {}))
+        entry["proxy"] = result.get("proxy")
+        entry["port"] = result.get("port")
+        entry["country"] = result.get("country")
+        entry["latency_ms"] = result.get("latency_ms")
+        entry["ok"] = bool(result.get("ok"))
+        entry["reason"] = result.get("reason", "")
+        entry["strict"] = result.get("strict", {})
+        entry["last_seen"] = now
+        if result.get("ok"):
+            entry["last_pass"] = now
+        merged[key] = entry
+    for key in list(merged):
+        if key in seen:
+            continue
+        last_seen = float((merged[key] or {}).get("last_seen", 0) or 0)
+        if now - last_seen > stale_after:
+            del merged[key]
+    return merged
+
+
+def select_best_with_state(candidates, state, now=None, max_age=STATE_FALLBACK_SECONDS):
+    """Fall back to a recently passing node still present in the new config."""
+    best = select_best(candidates)
+    if best is not None:
+        return best
+    now = time.time() if now is None else float(now)
+    keys = {c.get("node_key") for c in candidates if c.get("node_key")}
+    fresh = [
+        (key, entry)
+        for key, entry in (state or {}).items()
+        if key in keys
+        and entry.get("last_pass")
+        and now - float(entry.get("last_pass", 0) or 0) <= max_age
+    ]
+    if not fresh:
+        return None
+    fresh.sort(key=lambda item: (-float(item[1].get("last_pass", 0) or 0), float(item[1].get("latency_ms", 1 << 30) or (1 << 30))))
+    key = fresh[0][0]
+    return next((c for c in candidates if c.get("node_key") == key), None)
+
+
 def _usable_port(value: Any) -> Optional[int]:
     """Return a valid TCP port or None for malformed config values."""
     try:
@@ -137,6 +235,29 @@ def load_listeners(path: str) -> List[Dict[str, Any]]:
         and item.get("proxy")
         and _usable_port(item.get("port")) is not None
     ]
+
+
+def load_proxy_map(path: str) -> Dict[str, Any]:
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            config = yaml.safe_load(handle) or {}
+    except (OSError, yaml.YAMLError):
+        return {}
+    return {
+        p.get("name"): p
+        for p in (config.get("proxies") or [])
+        if isinstance(p, dict) and p.get("name")
+    }
+
+
+def node_key_for_listener(listener, proxies_by_name=None):
+    proxies_by_name = proxies_by_name or {}
+    name = str(listener.get("proxy") or "")
+    port = _usable_port(listener.get("port")) or 0
+    proxy = proxies_by_name.get(name, {})
+    protocol = str(proxy.get("type") or "unknown").strip().lower()
+    host = normalize_host(str(proxy.get("server") or name))
+    return "%s|%s|%d" % (protocol, host, port)
 
 
 def _default_opener(proxies: Dict[str, str]):
@@ -175,6 +296,29 @@ def probe_url(
     return status, body, int((time.monotonic() - start) * 1000)
 
 
+def strict_check(port, timeout=8.0, opener_factory=None, endpoints=None):
+    """Run credential-free strict-service probes through one listener.
+
+    Returns (ok, reason, details). A wrong status or a forbidden body phrase
+    rejects the exit. No cookies, sessions, API keys or accounts are used.
+    """
+    details = {}
+    for endpoint in (endpoints if endpoints is not None else STRICT_ENDPOINTS):
+        status, body, _ms = probe_url(
+            endpoint["url"], port, timeout, opener_factory
+        )
+        details[endpoint["name"]] = {"status": status}
+        expected = endpoint.get("expect", 200)
+        accepted = status in expected if isinstance(expected, (list, tuple, set)) else status == expected
+        if not accepted:
+            return False, "strict-%s-status-%d" % (endpoint["name"], status), details
+        lowered = (body or "").lower()
+        for phrase in endpoint.get("forbidden", []):
+            if phrase.lower() in lowered:
+                return False, "strict-%s-body" % endpoint["name"], details
+    return True, "", details
+
+
 def check_node(
     listener: Dict[str, Any],
     timeout: float = 8.0,
@@ -186,6 +330,7 @@ def check_node(
     """Run the full credential-free score for one listener."""
     port = _usable_port(listener.get("port")) or 0
     name = str(listener.get("proxy") or "")
+    node_key = str(listener.get("node_key") or "")
     latencies: List[int] = []
     country = ""
 
@@ -200,6 +345,7 @@ def check_node(
                 "ok": False,
                 "latency_ms": ms,
                 "country": "",
+                "node_key": node_key,
                 "reason": "google-api-status-%d" % status,
             }
         latencies.append(ms)
@@ -215,6 +361,7 @@ def check_node(
                 "ok": False,
                 "latency_ms": max(latencies),
                 "country": country,
+                "node_key": node_key,
                 "reason": "country-blocked",
             }
 
@@ -226,6 +373,7 @@ def check_node(
                 "ok": False,
                 "latency_ms": max(latencies),
                 "country": country,
+                "node_key": node_key,
                 "reason": "ip-api-status-%d" % status,
             }
         try:
@@ -237,6 +385,7 @@ def check_node(
                 "ok": False,
                 "latency_ms": max(latencies),
                 "country": country,
+                "node_key": node_key,
                 "reason": "ip-api-invalid",
             }
         ok, reason = ip_flags_ok(data, allow_mobile=allow_mobile)
@@ -247,6 +396,7 @@ def check_node(
                 "ok": False,
                 "latency_ms": max(latencies),
                 "country": country,
+                "node_key": node_key,
                 "reason": "ip-%s" % reason,
             }
         ip_country = str(data.get("countryCode") or "").upper()
@@ -257,6 +407,7 @@ def check_node(
                 "ok": False,
                 "latency_ms": max(latencies),
                 "country": "",
+                "node_key": node_key,
                 "reason": "country-unknown",
             }
         if is_blocked_country(ip_country, blocked_countries):
@@ -266,8 +417,22 @@ def check_node(
                 "ok": False,
                 "latency_ms": max(latencies),
                 "country": ip_country or country,
+                "node_key": node_key,
                 "reason": "country-blocked",
             }
+
+    ok, reason, details = strict_check(port, timeout, opener_factory)
+    if not ok:
+        return {
+            "proxy": name,
+            "port": port,
+            "ok": False,
+            "latency_ms": max(latencies),
+            "country": country,
+            "node_key": node_key,
+            "reason": reason,
+            "strict": details,
+        }
 
     return {
         "proxy": name,
@@ -275,7 +440,9 @@ def check_node(
         "ok": True,
         "latency_ms": max(latencies),
         "country": country,
+        "node_key": node_key,
         "reason": "",
+        "strict": details,
     }
 
 
@@ -341,6 +508,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--samples", type=int, default=2)
     ap.add_argument("--workers", type=int, default=20)
     ap.add_argument("--blocked-countries", default="")
+    ap.add_argument("--state-file", default=DEFAULT_STATE_FILE)
     ap.add_argument("--allow-mobile", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("-v", "--verbose", action="store_true")
@@ -365,6 +533,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     if not listeners:
         logger.error("No per-proxy listeners found in %s", out)
         return 1
+    proxy_map = load_proxy_map(out)
+    for item in listeners:
+        if "node_key" not in item:
+            item["node_key"] = node_key_for_listener(item, proxy_map)
+    state = load_state(args.state_file)
 
     blocked = (
         {c.strip().upper() for c in args.blocked_countries.split(",") if c.strip()}
@@ -412,7 +585,15 @@ def main(argv: Optional[List[str]] = None) -> int:
             except Exception as exc:
                 logger.debug("Score task failed: %s", exc)
 
+    state = merge_state(state, results)
+    try:
+        save_state(args.state_file, state)
+    except Exception as exc:
+        logger.warning("Could not save checker state %s: %s", args.state_file, exc)
+
     best = select_best(results)
+    if not best:
+        best = select_best_with_state(results, state)
     if not best:
         logger.warning("No passing exit found; current mihomo selection unchanged")
         return 1

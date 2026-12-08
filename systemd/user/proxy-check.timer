@@ -1,8 +1,9 @@
-# Purpose: re-score proxy exits every 10 minutes so a passing node stays selected.
+# Purpose: re-score proxy exits every 30 minutes so a passing node stays selected.
+# Observed full runs take ~12 minutes; 30 minutes guarantees an idle gap.
 # Persistent catches up after sleep or power off.
 [Timer]
 OnBootSec=15min
-OnUnitActiveSec=10min
+OnUnitActiveSec=30min
 Persistent=true
 Unit=proxy-check.service
 

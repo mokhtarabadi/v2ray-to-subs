@@ -353,6 +353,38 @@ def _valid_ss_method(method: str) -> bool:
     return (method or "").strip().lower() in SS_VALID_METHODS
 
 
+def _valid_vless_encryption(value: str) -> bool:
+    """Return True for a VLESS encryption string mihomo actually accepts.
+
+    Empty means the default and is omitted. The only non-empty form is
+    mlkem768x25519plus.<native|xorpub|random>.<1rtt|0rtt>.<keys...>, where each
+    key is unpadded base64url of 32 or 1184 bytes. A trailing short segment is
+    padding. Feeds ship malformed variants that abort the whole config test.
+    """
+    text = (value or "").strip()
+    if not text:
+        return True
+    parts = text.split(".")
+    if len(parts) < 4 or parts[0] != "mlkem768x25519plus":
+        return False
+    if parts[1] not in ("native", "xorpub", "random"):
+        return False
+    if parts[2] not in ("1rtt", "0rtt"):
+        return False
+    for key in parts[3:]:
+        if len(key) < 20:  # padding segment, not a key
+            continue
+        if "=" in key:  # mihomo uses RawURLEncoding and rejects padding
+            return False
+        try:
+            raw = base64.urlsafe_b64decode(key + "=" * (-len(key) % 4))
+        except Exception:
+            return False
+        if len(raw) not in (32, 1184):
+            return False
+    return True
+
+
 def _ws_early_data(
     path: Optional[str],
 ) -> Tuple[Optional[str], Optional[int], Optional[str]]:
@@ -1079,6 +1111,7 @@ class ConfigGenerator:
         proxy_port_base: int = 18000,
         health_url: Optional[str] = None,
         health_expected_status: int = 204,
+        ipv6_enabled: bool = False,
     ) -> None:
         # Health checks run through each proxy. Default stays gstatic/204;
         # operators can point them at a service such as OpenRouter's API
@@ -1099,6 +1132,9 @@ class ConfigGenerator:
         # Opt-in; off by default.
         self.per_proxy_ports = bool(per_proxy_ports)
         self.proxy_port_base = int(proxy_port_base)
+        # IPv6 stays off by default for backward compatibility; the
+        # generator unit passes --ipv6 for full v6 (top level, DNS, TUN).
+        self.ipv6_enabled = bool(ipv6_enabled)
 
     # ------------------------------------------------------------------
     # Shared helpers
@@ -1271,11 +1307,12 @@ class ConfigGenerator:
             base["uuid"] = proxy.uuid
             if proxy.flow:
                 base["flow"] = proxy.flow
-            # mihomo only accepts "" / "none" (omitted) or mlkem768x25519plus
-            # key strings here; anything else (e.g. aes-128-gcm seen in the
-            # wild) fails `mihomo -t`, so only mlkem values are emitted.
-            if proxy.encryption and proxy.encryption.startswith("mlkem768"):
-                base["encryption"] = proxy.encryption
+            # mihomo only accepts "" / "none" (omitted) or a strictly formed
+            # mlkem768x25519plus key string. Malformed feed values abort the
+            # whole config test, so validate before emitting.
+            if _valid_vless_encryption(proxy.encryption):
+                if proxy.encryption and proxy.encryption.strip().lower() != "none":
+                    base["encryption"] = proxy.encryption
             if proxy.packet_encoding:
                 pe = proxy.packet_encoding.lower()
                 if pe in ("packet", "packetaddr"):
@@ -1522,7 +1559,7 @@ class ConfigGenerator:
             "bind-address": "*" if self.allow_lan else "127.0.0.1",
             "mode": "rule",
             "log-level": "info",
-            "ipv6": False,
+            "ipv6": self.ipv6_enabled,
             # No PROCESS-* rules remain (foreign server, no local sidecar),
             # so process lookup is off entirely instead of "always".
             "find-process-mode": "off",
@@ -1551,7 +1588,7 @@ class ConfigGenerator:
                 # port-53 queries and forwards them here, so fake-ip keeps
                 # working. DNS stays loopback; LAN clients use TUN for DNS.
                 "listen": "127.0.0.1:1053",
-                "ipv6": False,
+                "ipv6": self.ipv6_enabled,
                 "cache-algorithm": "arc",
                 "cache-max-size": MIHOMO_CACHE_SIZE,
                 "enhanced-mode": "fake-ip",
@@ -1621,6 +1658,9 @@ class ConfigGenerator:
         }
         if listeners:
             config["listeners"] = listeners
+        if self.ipv6_enabled:
+            # TUN needs an inet6 address on the device for v6 routing.
+            config["tun"]["inet6-address"] = ["fdfe:dcba:9876::1/126"]
         return config
 
     @classmethod
@@ -1678,6 +1718,7 @@ def run(
     proxy_port_base: int = 18000,
     health_url: Optional[str] = None,
     health_expected_status: int = 204,
+    ipv6_enabled: bool = False,
 ) -> int:
     if urls is None:
         urls = [url]
@@ -1752,6 +1793,7 @@ def run(
         proxy_port_base=proxy_port_base,
         health_url=health_url,
         health_expected_status=health_expected_status,
+        ipv6_enabled=ipv6_enabled,
     )
     generator.subscription_title = title
 
@@ -1797,7 +1839,12 @@ def main() -> None:
     ap.add_argument(
         "--tun",
         action="store_true",
-        help="Enable TUN inbound (needs root/CAP_NET_ADMIN; off by default)",
+        help="Enable TUN inbound (needs CAP_NET_ADMIN; off by default)",
+    )
+    ap.add_argument(
+        "--ipv6",
+        action="store_true",
+        help="Enable IPv6 (top level, DNS and TUN inet6-address). Off by default.",
     )
     ap.add_argument(
         "--allow-lan",
@@ -1861,6 +1908,7 @@ def main() -> None:
             per_proxy_ports=args.per_proxy_ports,
             health_url=args.health_url,
             health_expected_status=args.health_expected_status,
+            ipv6_enabled=args.ipv6,
         )
     )
 

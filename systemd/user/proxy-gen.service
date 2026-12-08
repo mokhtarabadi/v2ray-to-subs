@@ -1,8 +1,11 @@
-# Purpose: regenerate both configs every 6 hours.
-# TUN stays off because --tun is absent here.
+# Purpose: regenerate mihomo config every 6 hours.
+# TUN is interface-only (--tun, auto-route off); Tailnet peer traffic is
+# steered in by mihomo-tailnet-route. Host traffic stays on the main table.
+# IPv6 is fully enabled (--ipv6).
 # LAN is on by default; add --no-allow-lan for loopback-only installs (e.g. cando).
-# Secret is baked into yaml so unit stores no secret env.
-# Reload is tolerant with dash prefix and ignored when mihomo is inactive.
+# Secret comes from EnvironmentFile, never from this tracked unit.
+# Refresh runs through the mihomo REST API, not systemctl: PUT /configs
+# reloads the running configuration in place (HTTP 204).
 [Unit]
 Description=Regenerate mihomo config
 After=network-online.target
@@ -11,9 +14,10 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 WorkingDirectory=%h/v2ray-to-subs
+EnvironmentFile=%h/.config/mihomo/controller-secret
 ExecStartPre=/bin/mkdir -p %h/.config/mihomo
-ExecStart=/usr/bin/python3 %h/v2ray-to-subs/proxy_converter.py --unique-host --per-proxy-ports --controller-secret PJFqa1Rx9YSE9GrnxaPSeTZL72Ptog1x --clash-out %h/.config/mihomo/clash_config.yaml
-ExecStartPost=-/bin/sh -c 'systemctl --user is-active --quiet mihomo.service && systemctl --user reload mihomo.service'
+ExecStart=/usr/bin/python3 %h/v2ray-to-subs/proxy_converter.py --unique-host --per-proxy-ports --tun --ipv6 --controller-secret ${MIHOMO_CONTROLLER_SECRET} --clash-out %h/.config/mihomo/clash_config.yaml
+ExecStartPost=-/usr/bin/curl -sS --max-time 15 -o /dev/null -w "%{http_code}\n" -X PUT http://127.0.0.1:9090/configs -H "Authorization: Bearer ${MIHOMO_CONTROLLER_SECRET}" -d '{"path": "", "payload": ""}'
 
 [Install]
 WantedBy=default.target

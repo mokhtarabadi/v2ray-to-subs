@@ -337,5 +337,106 @@ class RobustnessTests(unittest.TestCase):
             os.unlink(path)
 
 
+class StrictCheckTests(unittest.TestCase):
+    def test_strict_check_passes_when_all_statuses_match(self):
+        endpoints = [
+            {"name": "a", "url": "https://example.invalid/a", "expect": 200, "forbidden": []},
+            {"name": "b", "url": "https://example.invalid/b", "expect": 204, "forbidden": []},
+        ]
+        class MultiOpener:
+            def open(self, request, timeout=None):
+                return FakeResponse(204 if request.full_url.endswith("/b") else 200, b"ok")
+        ok, reason, details = proxy_checker.strict_check(
+            18000, 1, opener_factory=lambda proxies: MultiOpener(), endpoints=endpoints
+        )
+        self.assertTrue(ok)
+        self.assertEqual(reason, "")
+        self.assertEqual(details["a"]["status"], 200)
+
+    def test_strict_check_rejects_wrong_status(self):
+        endpoints = [{"name": "a", "url": "https://example.invalid/a", "expect": 200, "forbidden": []}]
+        opener = FakeOpener(FakeResponse(403, b"blocked"))
+        ok, reason, _details = proxy_checker.strict_check(
+            18000, 1, opener_factory=lambda proxies: opener, endpoints=endpoints
+        )
+        self.assertFalse(ok)
+        self.assertEqual(reason, "strict-a-status-403")
+
+    def test_strict_check_rejects_forbidden_body(self):
+        endpoints = [{"name": "a", "url": "https://example.invalid/a", "expect": 200, "forbidden": ["currently supported in your country"]}]
+        opener = FakeOpener(FakeResponse(200, b"Gemini isn't currently supported in your country"))
+        ok, reason, _details = proxy_checker.strict_check(
+            18000, 1, opener_factory=lambda proxies: opener, endpoints=endpoints
+        )
+        self.assertFalse(ok)
+        self.assertEqual(reason, "strict-a-body")
+
+
+class StateTests(unittest.TestCase):
+    def test_load_state_missing_returns_empty(self):
+        self.assertEqual(proxy_checker.load_state("/nonexistent/state.json"), {})
+
+    def test_load_state_valid_returns_nodes(self):
+        payload = {"nodes": {"k": {"proxy": "n0", "ok": True}}}
+        fd, path = tempfile.mkstemp(suffix=".json")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(payload, handle)
+            self.assertEqual(proxy_checker.load_state(path), {"k": {"proxy": "n0", "ok": True}})
+        finally:
+            os.unlink(path)
+
+    def test_save_state_round_trips(self):
+        fd, path = tempfile.mkstemp(suffix=".json")
+        os.unlink(path)
+        try:
+            proxy_checker.save_state(path, {"k": {"proxy": "n0", "ok": True}})
+            self.assertEqual(proxy_checker.load_state(path), {"k": {"proxy": "n0", "ok": True}})
+            leftovers = [name for name in os.listdir(os.path.dirname(path)) if name.startswith(".proxy_checker_state.")]
+            self.assertEqual(leftovers, [])
+        finally:
+            if os.path.exists(path):
+                os.unlink(path)
+
+    def test_merge_state_updates_and_prunes(self):
+        now = 1000.0
+        existing = {"old": {"proxy": "old", "ok": True, "last_seen": now - 10 * 86400}}
+        results = [{"node_key": "new", "proxy": "new", "port": 18001, "ok": True, "latency_ms": 10, "country": "DE"}]
+        merged = proxy_checker.merge_state(existing, results, now=now, stale_after=1000)
+        self.assertIn("new", merged)
+        self.assertNotIn("old", merged)
+        self.assertTrue(merged["new"]["ok"])
+        self.assertEqual(merged["new"]["last_seen"], now)
+
+    def test_merge_state_keeps_failed_seen_node(self):
+        now = 1000.0
+        results = [{"node_key": "n0", "proxy": "n0", "port": 18000, "ok": False, "latency_ms": 10, "country": "", "reason": "google-api-status-403"}]
+        merged = proxy_checker.merge_state({}, results, now=now, stale_after=1000)
+        self.assertIn("n0", merged)
+        self.assertFalse(merged["n0"]["ok"])
+        self.assertEqual(merged["n0"]["reason"], "google-api-status-403")
+
+    def test_select_best_with_state_fallback(self):
+        candidates = [{"node_key": "n0", "proxy": "n0", "port": 18000, "ok": False, "latency_ms": 10}]
+        state = {"n0": {"proxy": "n0", "last_pass": 1000.0, "latency_ms": 10}}
+        best = proxy_checker.select_best_with_state(candidates, state, now=1001.0, max_age=100)
+        self.assertEqual(best["proxy"], "n0")
+
+    def test_select_best_with_state_rejects_stale_entry(self):
+        candidates = [{"node_key": "n0", "proxy": "n0", "port": 18000, "ok": False, "latency_ms": 10}]
+        state = {"n0": {"proxy": "n0", "last_pass": 1.0, "latency_ms": 10}}
+        self.assertIsNone(proxy_checker.select_best_with_state(candidates, state, now=1000.0, max_age=10))
+
+    def test_select_best_with_state_rejects_unknown_key(self):
+        candidates = [{"node_key": "n0", "proxy": "n0", "port": 18000, "ok": False, "latency_ms": 10}]
+        state = {"other": {"proxy": "other", "last_pass": 1000.0, "latency_ms": 10}}
+        self.assertIsNone(proxy_checker.select_best_with_state(candidates, state, now=1001.0, max_age=100))
+
+    def test_node_key_for_listener_uses_proxy_identity(self):
+        proxies = {"n0": {"name": "n0", "type": "vless", "server": "Example.com."}}
+        key = proxy_checker.node_key_for_listener({"proxy": "n0", "port": 18000}, proxies)
+        self.assertEqual(key, "vless|example.com|18000")
+
+
 if __name__ == "__main__":
     unittest.main()

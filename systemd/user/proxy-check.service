@@ -9,7 +9,7 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 WorkingDirectory=%h/v2ray-to-subs
-ExecStart=/usr/bin/python3 %h/v2ray-to-subs/proxy_checker.py --config %h/.config/mihomo/clash_config.yaml
+ExecStart=/usr/bin/python3 %h/v2ray-to-subs/proxy_checker.py --config %h/.config/mihomo/clash_config.yaml --timeout 5 --workers 60 --state-file %h/.config/mihomo/proxy_checker_state.json
 
 [Install]
 WantedBy=default.target

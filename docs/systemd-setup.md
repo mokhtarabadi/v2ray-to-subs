@@ -29,7 +29,14 @@ with a local-only dashboard.
    ```bash
    mkdir -p ~/.config/mihomo
    ```
-2. Copy the five unit files into the user systemd directory:
+2. Create the controller secret file (mode 600, never committed):
+   ```bash
+   umask 077
+   printf 'MIHOMO_CONTROLLER_SECRET=' > ~/.config/mihomo/controller-secret
+   openssl rand -hex 16 >> ~/.config/mihomo/controller-secret
+   chmod 600 ~/.config/mihomo/controller-secret
+   ```
+3. Copy the five unit files into the user systemd directory:
    ```bash
    mkdir -p ~/.config/systemd/user
    cp $HOME/v2ray-to-subs/systemd/user/proxy-gen.service ~/.config/systemd/user/
@@ -64,8 +71,9 @@ python3 -m py_compile $HOME/v2ray-to-subs/proxy_checker.py
 # CLI flag present
 python3 $HOME/v2ray-to-subs/proxy_converter.py --help | grep no-allow-lan
 
-# Dry generation (LAN on by default, TUN off)
-python3 $HOME/v2ray-to-subs/proxy_converter.py --controller-secret 123456789 \
+# Dry generation (LAN on by default, TUN off); secret read from the protected file
+. $HOME/.config/mihomo/controller-secret
+python3 $HOME/v2ray-to-subs/proxy_converter.py --controller-secret "$MIHOMO_CONTROLLER_SECRET" \
   --clash-out /tmp/proxy-gen-test-clash.yaml
 
 # Checker dry run (scores exits but does not change the mihomo selection)
@@ -77,8 +85,8 @@ systemd-analyze verify ~/.config/systemd/user/proxy-gen.service ~/.config/system
 # Timer cadence
 systemctl --user list-timers proxy-gen.timer proxy-check.timer
 
-# Confirm no system-wide install
-test ! -e /etc/systemd/system/proxy-gen.service && test ! -e /etc/systemd/system/mihomo.service && test ! -e /etc/systemd/system/proxy-check.service && echo "no system units"
+# Confirm no system-wide user units (the tailnet steering unit is system-wide by design)
+test ! -e /etc/systemd/system/proxy-gen.service && test ! -e /etc/systemd/system/mihomo.service && test ! -e /etc/systemd/system/proxy-check.service && echo "no system user units"
 ```
 
 ## Operations
@@ -89,11 +97,11 @@ test ! -e /etc/systemd/system/proxy-gen.service && test ! -e /etc/systemd/system
 - **Manual recheck:** `systemctl --user start proxy-check.service`
 - **Logs:** `journalctl --user -u proxy-gen.service -f`, `journalctl --user -u proxy-check.service -f` and `journalctl --user -u mihomo.service -f`
 - **Soft reload (no restart):** `systemctl --user reload mihomo.service` (sends SIGHUP)
-- **Dashboard:** http://127.0.0.1:9090/ui (secret `123456789`)
+- **Dashboard:** http://127.0.0.1:9090/ui (secret from `~/.config/mihomo/controller-secret`)
 
 ## Behavior notes
 
-- TUN is off by default (no `--tun` flag passed). Enable only with explicit `--tun`.
+- TUN runs interface-only (`--tun` with `auto-route: false`): the `mihomo` device exists for Tailnet peer steering, but the host default route is untouched. See the Tailnet exit node section below.
 - LAN listen is enabled (default `--allow-lan`), so `bind-address` is `*` and the mixed port (8118) serves LAN clients.
 - Last selected proxy group/node is persisted via `profile.store-selected` (mihomo), surviving restarts.
 - Auto-reload after each generation is tolerant: if mihomo is inactive, the reload is ignored (no failure).
@@ -105,8 +113,27 @@ test ! -e /etc/systemd/system/proxy-gen.service && test ! -e /etc/systemd/system
 
 - **Timer stops after logout:** enable lingering with `loginctl enable-linger $USER`.
 - **Binary path drift:** re-run `command -v mihomo` and update `ExecStart` in `mihomo.service`, then `daemon-reload`.
-- **Secret visibility:** the secret appears in the generation command line briefly; acceptable for local dev scope.
+- **Secret visibility:** the secret now lives in `~/.config/mihomo/controller-secret` (mode 600) and is passed via `EnvironmentFile`; it no longer appears in the tracked unit, though it is briefly visible in the process list during generation.
 - **Large feeds:** many nodes expand config size; monitor client memory.
+
+## Tailnet exit node (optional, needs root once)
+
+Peers that select this host as their Tailscale exit node egress through the checker-selected proxy, while host traffic stays on its own default route.
+
+```bash
+# One-time privileged setup (binary caps, route script, system unit, forwarding)
+sudo setcap cap_net_admin,cap_net_raw=+ep /usr/bin/mihomo
+sudo install -m 0755 -o root -g root mihomo_tailnet_route.py /usr/local/bin/mihomo-tailnet-route
+sudo install -m 0644 -o root -g root systemd/mihomo-tailnet-route.service /etc/systemd/system/mihomo-tailnet-route.service
+printf 'net.ipv4.ip_forward = 1\nnet.ipv6.conf.all.forwarding = 1\n' | sudo tee /etc/sysctl.d/99-tailscale.conf
+sudo sysctl -p /etc/sysctl.d/99-tailscale.conf
+sudo systemctl daemon-reload
+sudo systemctl enable --now mihomo-tailnet-route.service
+sudo tailscale set --advertise-exit-node
+# Then approve the exit node in the admin console (Machines -> Edit route settings -> Use as exit node).
+```
+
+Design: mihomo TUN runs interface-only (`auto-route: false`), so it creates the device but injects no routes. A root watcher marks only peer packets ingressing on `tailscale0` from `100.64.0.0/10` toward public destinations and steers them via ip rule 5100 into table 2022 (default via the TUN device). Rule 5100 clears Tailscale's own 5210-5270 rules; host traffic is never marked. IPv6 peer traffic is dropped by nft until mihomo-side v6 policy is added. Rollback: disable `--tun`/`--ipv6` in `proxy-gen.service`, stop the system unit, `sudo setcap -r /usr/bin/mihomo`, and unadvertise the exit node.
 
 ## Rollback
 

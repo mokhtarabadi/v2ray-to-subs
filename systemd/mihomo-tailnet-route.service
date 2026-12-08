@@ -1,0 +1,16 @@
+# Purpose: steer Tailnet exit-node traffic into the mihomo TUN device.
+# Host-originated traffic is never marked and keeps the main routing table.
+# Watch mode re-applies rules after every TUN recreation.
+[Unit]
+Description=Steer Tailnet exit-node traffic into mihomo TUN
+After=network-online.target tailscaled.service
+Wants=network-online.target tailscaled.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/mihomo-tailnet-route watch
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

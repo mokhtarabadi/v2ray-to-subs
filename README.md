@@ -131,16 +131,22 @@ python3 proxy_checker.py --config ~/.config/mihomo/clash_config.yaml --dry-run
 
 It uses the per-proxy mixed listeners from `--per-proxy-ports` and scores every
 exit with a dummy-key Gemini API probe (400 accepted, 403 refused), a
-conservative country gate, `ip-api.com` hosting/proxy/mobile flags, and
-repeated latency samples. The lowest-latency passing node is selected through
-the mihomo REST API; when none pass, the current selection is unchanged.
+conservative country gate, `ip-api.com` hosting/proxy/mobile flags, repeated
+latency samples, and strict-service checks through
+`aistudio.google.com/welcome`, `aistudio.google.com/docs/available-regions`,
+`gemini.google.com/app`, Docker Hub token and GitHub API endpoints. The
+lowest-latency passing node is selected through the mihomo REST API; when none
+pass, the current selection is unchanged.
 `--blocked-countries` overrides the country gate and `--allow-mobile` permits
 mobile exits.
 
 **Limit:** Google decides AI Studio availability for a signed-in account after
-the page loads. These signals filter bad exits but cannot prove that AI Studio
-opens or that a prompt succeeds. A signed-in browser check would be required
-for that, and it is deliberately not used here.
+the page loads. Google's own troubleshooting lists unsupported region,
+VPN/proxy routing, Terms of Service, multiple signed-in accounts, age and
+account verification as separate gates. No credential-free HTTP endpoint can
+prove AI Studio access; the strict checks raise confidence but cannot replace
+a signed-in browser verdict. A prompt-level failure also needs a Google
+session to observe, and it is deliberately not used here.
 
 With the per-user units installed, `proxy-check.timer` runs the checker every
 10 minutes while `proxy-gen.timer` regenerates the config every 6 hours. See
